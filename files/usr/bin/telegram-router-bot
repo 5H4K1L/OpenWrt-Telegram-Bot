@@ -144,8 +144,24 @@ cmd_pppoe() {
 cmd_speed() {
 	if command -v speedtest-go >/dev/null 2>&1; then
 		tg_send "🚀 <i>Running speedtest, give it a few seconds…</i>"
-		out=$(timeout 90 speedtest-go --simple 2>&1 | head -5)
-		printf '<b>🚀 Speedtest</b>\n\n%s' "$(esc "${out:-failed}")"
+		# speedtest-go has no --simple (that is speedtest-cli),
+		# --unix gives plain lines we can pick apart with sed
+		out=$(timeout 90 speedtest-go --unix 2>&1)
+		dl=$(printf '%s\n' "$out" | sed -n 's/^Download: \([0-9.]* [A-Za-z/]*\).*/\1/p')
+		ul=$(printf '%s\n' "$out" | sed -n 's/^Upload: \([0-9.]* [A-Za-z/]*\).*/\1/p')
+		ping=$(printf '%s\n' "$out" | sed -n 's/^Latency: \([0-9.]*\)ms.*/\1/p' |
+			awk '{printf "%.1f", $1}')
+		loss=$(printf '%s\n' "$out" | sed -n 's/^Packet Loss: \([0-9.]*%\).*/\1/p')
+		server=$(printf '%s\n' "$out" | sed -n 's/^Test Server: \[[0-9]*\] [0-9.]*km //p')
+		if [ -n "$dl" ]; then
+			printf '<b>🚀 Speedtest</b>\n\n⬇️ <b>Download</b>  %s\n⬆️ <b>Upload</b>  %s\n📶 <b>Ping</b>  %sms' \
+				"$dl" "${ul:-?}" "${ping:-?}"
+			[ -n "$loss" ] && printf '\n📦 <b>Packet loss</b>  %s' "$loss"
+			[ -n "$server" ] && printf '\n\n🖥 <i>%s</i>' "$(esc "$server")"
+		else
+			printf '<b>🚀 Speedtest</b>\n\n%s' \
+				"$(esc "$(printf '%s\n' "$out" | tail -5)")"
+		fi
 	else
 		printf '⚠️ speedtest-go is not installed.\nTry: <code>apk add speedtest-go</code>'
 	fi
@@ -261,6 +277,8 @@ handle() {
 if [ "$1" = "--parse" ]; then parse_updates; exit 0; fi
 # for testing button labels: telegram-router-bot --map '📊 Status'
 if [ "$1" = "--map" ]; then map_button "$2"; exit 0; fi
+# for testing the speedtest output: telegram-router-bot --speed
+if [ "$1" = "--speed" ]; then tg_send() { :; }; cmd_speed; echo; exit 0; fi
 
 [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ] || {
 	logger -t telegram-router-bot "token/chat_id not set in UCI, exiting"
