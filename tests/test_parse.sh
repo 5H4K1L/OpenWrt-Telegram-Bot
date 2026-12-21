@@ -1,5 +1,5 @@
 #!/bin/sh
-# Parser tests — run anywhere: sh tests/test_parse.sh
+# quick check for the update parser: sh tests/test_parse.sh
 set -e
 BOT="$(dirname "$0")/../files/usr/bin/telegram-router-bot"
 
@@ -8,4 +8,4 @@ out=$(printf '%s' '{"ok":true,"result":[{"update_id":101,"message":{"message_id"
 echo "$out"
 printf '%s\n' "$out" | grep -qx "$(printf '101\t12345\t/status')"
 printf '%s\n' "$out" | grep -qx "$(printf '102\t-100555\t/wifi off')"
-echo "parse tests OK"
+echo "parse test ok"
