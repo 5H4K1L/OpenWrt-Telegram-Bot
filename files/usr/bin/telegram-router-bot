@@ -19,16 +19,28 @@ tg_api() {
 		curl -s -K - --max-time $((POLL_TIMEOUT + 15)) "$@"
 }
 
-# reply keyboard menu, sent with every reply so it stays on screen.
-# Button labels double as commands, handle() maps them below.
-KEYBOARD='{"keyboard":[["📊 Status","👥 Clients"],["🌐 PPPoE","🌡 Temp"],["🛡 AdGuard","🚀 Speed"],["❓ Help"]],"resize_keyboard":true,"is_persistent":true}'
+# reply keyboard menu. is_persistent is off, so Telegram shows a
+# toggle button in the message box: tap it to show/hide the menu.
+# Only /start, /help and /menu attach the keyboard - if every reply
+# carried it, the menu would pop back open after each command and
+# the toggle would be useless. Button labels double as commands,
+# handle() maps them below.
+KEYBOARD='{"keyboard":[["📊 Status","👥 Clients"],["🌐 PPPoE","🌡 Temp"],["🛡 AdGuard","🚀 Speed"],["❓ Help"]],"resize_keyboard":true,"is_persistent":false}'
 
+# tg_send "text" [menu] - pass menu to attach the keyboard
 tg_send() {
-	tg_api sendMessage \
-		--data-urlencode "chat_id=$CHAT_ID" \
-		--data-urlencode "parse_mode=HTML" \
-		--data-urlencode "reply_markup=$KEYBOARD" \
-		--data-urlencode "text=$1" >/dev/null 2>&1
+	if [ "$2" = "menu" ]; then
+		tg_api sendMessage \
+			--data-urlencode "chat_id=$CHAT_ID" \
+			--data-urlencode "parse_mode=HTML" \
+			--data-urlencode "reply_markup=$KEYBOARD" \
+			--data-urlencode "text=$1" >/dev/null 2>&1
+	else
+		tg_api sendMessage \
+			--data-urlencode "chat_id=$CHAT_ID" \
+			--data-urlencode "parse_mode=HTML" \
+			--data-urlencode "text=$1" >/dev/null 2>&1
+	fi
 }
 
 # escape text that goes into an HTML message
@@ -187,7 +199,7 @@ cmd_wifi() {
 cmd_help() {
 	cat <<'EOF'
 <b>🤖 Router commands</b>
-<i>Or just tap a menu button below.</i>
+<i>Or tap a menu button below. The grid button in the message box shows/hides the menu.</i>
 
 /status — uptime, load, RAM, WAN IP, temp
 /clients — who is connected
@@ -197,6 +209,7 @@ cmd_help() {
 /adguard — AdGuard Home stats
 /wifi on|off — Wi-Fi on or off
 /reboot confirm — reboot the router
+/menu — show the button menu
 /help — this list
 EOF
 }
@@ -224,7 +237,8 @@ handle() {
 	cmd=$(printf '%s' "$1" | awk '{print tolower($1)}' | sed 's/@.*//')
 	arg=$(printf '%s' "$1" | awk '{print tolower($2)}')
 	case "$cmd" in
-		/start|/help) tg_send "$(cmd_help)" ;;
+		/start|/help) tg_send "$(cmd_help)" menu ;;
+		/menu) tg_send "🤖 <b>Menu</b> — tap a button below. The grid button in the message box hides it again." menu ;;
 		/status)  tg_send "$(cmd_status)" ;;
 		/clients) tg_send "$(cmd_clients)" ;;
 		/pppoe)   tg_send "$(cmd_pppoe)" ;;
@@ -256,7 +270,7 @@ if [ "$1" = "--map" ]; then map_button "$2"; exit 0; fi
 
 # telegram-router-bot --menu: send the keyboard once, then exit
 if [ "$1" = "--menu" ]; then
-	tg_send "🤖 <b>Menu ready</b> — tap a button below."
+	tg_send "🤖 <b>Menu ready</b> — tap a button below. The grid button in the message box hides it again." menu
 	exit 0
 fi
 

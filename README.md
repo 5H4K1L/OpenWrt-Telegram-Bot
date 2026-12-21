@@ -18,10 +18,13 @@ fine behind CGNAT - no port forwarding needed.
 - `/adguard` - AdGuard Home stats
 - `/wifi on` / `/wifi off` - turn the Wi-Fi radio on or off
 - `/reboot confirm` - reboot the router
+- `/menu` - show the button menu
 - `/help` - list commands
 
-Every reply also carries a reply-keyboard menu (Status, Clients,
-PPPoE, Temp, AdGuard, Speed, Help), so most things are one tap.
+There is also a reply-keyboard menu (Status, Clients, PPPoE, Temp,
+AdGuard, Speed, Help), so most things are one tap. It is not
+persistent: the grid button in the message box toggles it
+show/hide, and `/menu` brings it back.
 
 ## Notes
 
