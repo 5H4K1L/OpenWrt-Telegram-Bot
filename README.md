@@ -1,13 +1,13 @@
 <div align="center">
 
-# Cubie Telegram Bot
+# OpenWrt Telegram Bot
 
-**Control your OpenWrt / ImmortalWrt router from Telegram.**
+**Control any OpenWrt / ImmortalWrt router from Telegram.**
 
 *Status · Clients · PPPoE · Temperature · AdGuard · Speedtest · Wi-Fi · Reboot*
 
 [![Platform](https://img.shields.io/badge/OpenWrt%20%2F%20ImmortalWrt-22.03%2B-C8EC2E?style=flat-square&labelColor=1a1a1a)](#requirements)
-[![Board](https://img.shields.io/badge/Radxa%20Cubie%20A5E-1GB%20RAM-C8EC2E?style=flat-square&labelColor=1a1a1a)](#requirements)
+[![Any router](https://img.shields.io/badge/any%20OpenWrt%20router-arm%20%7C%20mips%20%7C%20x86-C8EC2E?style=flat-square&labelColor=1a1a1a)](#requirements)
 [![Stack](https://img.shields.io/badge/stack-shell%20%2B%20curl-C8EC2E?style=flat-square&labelColor=1a1a1a)](#how-it-works)
 [![CGNAT](https://img.shields.io/badge/CGNAT-no%20port%20forwarding-C8EC2E?style=flat-square&labelColor=1a1a1a)](#how-it-works)
 
@@ -26,8 +26,13 @@ It is just a POSIX shell script using `curl` — no Python, no jq,
 nothing heavy to install. The router polls Telegram itself, so it
 works fine behind CGNAT with no port forwarding.
 
-Built and hardware-tested on a **Radxa Cubie A5E (1GB)** running
-OpenWrt, but it should work on any OpenWrt 22.03+ box.
+It is not tied to any board or vendor: if your router runs
+OpenWrt / ImmortalWrt 22.03+ and has `curl`, it should run this.
+It was built and hardware-tested on a Radxa Cubie A5E (1GB), and
+the script is plain POSIX shell, so arm, mips and x86 routers are
+all fine. A few commands depend on what your router has — `/temp`
+needs a thermal sensor, `/wifi` needs a radio, `/pppoe` needs a
+PPPoE WAN — the rest work everywhere.
 
 ## Highlights
 
@@ -75,16 +80,25 @@ shows/hides it, and `/menu` brings it back.
 
 ## Requirements
 
-- OpenWrt / ImmortalWrt 22.03+ with `curl`
+- Any router running OpenWrt / ImmortalWrt 22.03+
+- `curl` — `apk add curl` on new builds,
+  `opkg update && opkg install curl` on older ones
 - Optional: `speedtest-go` for `/speed`, AdGuard Home for `/adguard`
 
 ## Install
 
-Copy this folder to the router and run:
+Clone the repo and copy it to the router:
 
 ```sh
-sh install.sh
+git clone https://github.com/5H4K1L/OpenWrt-Telegram-Bot.git
+scp -r OpenWrt-Telegram-Bot root@192.168.1.1:/tmp/
+ssh root@192.168.1.1
+cd /tmp/OpenWrt-Telegram-Bot && sh install.sh
 ```
+
+Use your router's own LAN address instead of `192.168.1.1`.
+No git on the router? That is fine — clone on your computer and
+copy the folder over, or download the repo zip from GitHub.
 
 Then:
 

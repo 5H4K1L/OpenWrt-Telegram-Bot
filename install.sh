@@ -1,5 +1,7 @@
 #!/bin/sh
-# Install the bot on the router. Run it there:
+# OpenWrt Telegram Bot installer.
+# Works on any OpenWrt / ImmortalWrt 22.03+ router with curl.
+# Run it on the router:
 #   sh install.sh
 set -e
 cd "$(dirname "$0")"
