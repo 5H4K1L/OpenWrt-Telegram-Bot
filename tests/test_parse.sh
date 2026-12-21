@@ -9,3 +9,15 @@ echo "$out"
 printf '%s\n' "$out" | grep -qx "$(printf '101\t12345\t/status')"
 printf '%s\n' "$out" | grep -qx "$(printf '102\t-100555\t/wifi off')"
 echo "parse test ok"
+
+# button labels: raw emoji, variation selector, JSON-escaped emoji
+[ "$(sh "$BOT" --map '📊 Status')" = "/status" ]
+[ "$(sh "$BOT" --map '🌡️ Temp')" = "/temp" ]
+[ "$(sh "$BOT" --map '🛡️ AdGuard')" = "/adguard" ]
+[ "$(sh "$BOT" --map '\ud83d\udcca Status')" = "/status" ]
+[ "$(sh "$BOT" --map '👥 Clients')" = "/clients" ]
+[ "$(sh "$BOT" --map '🌐 PPPoE')" = "/pppoe" ]
+[ "$(sh "$BOT" --map '🚀 Speed')" = "/speed" ]
+[ "$(sh "$BOT" --map '❓ Help')" = "/help" ]
+[ "$(sh "$BOT" --map '/wifi on')" = "/wifi on" ]
+echo "button map test ok"
