@@ -102,12 +102,22 @@ Use your router's own LAN address instead of `192.168.1.1`.
 No git on the router? That is fine — clone on your computer and
 copy the folder over, or download the repo zip from GitHub.
 
-Then:
+Before you start, create a bot with
+[@BotFather](https://t.me/BotFather) and get your numeric user id
+from [@userinfobot](https://t.me/userinfobot).
 
-1. Create a bot with [@BotFather](https://t.me/BotFather) and get the token.
-2. Get your numeric chat id from [@userinfobot](https://t.me/userinfobot).
-3. Set both on the router — the installer prints the exact `uci` commands.
-4. Enable and start the service, then send `/help` to your bot.
+The installer then asks, right in the terminal:
+
+```
+Enter your bot token:
+Enter your user ID:
+```
+
+Paste the token (it stays hidden while you type), press Enter,
+type your user id, press Enter — it writes the UCI config,
+enables and starts the service for you. Send `/help` to your bot
+to check it works. Re-running the installer keeps your current
+token/id if you just press Enter.
 
 For full `/adguard` stats, AdGuard wants a login. Set
 `adguard_user` and `adguard_pass` in the UCI config — a separate
