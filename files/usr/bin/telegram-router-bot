@@ -1,9 +1,9 @@
 #!/bin/sh
-# telegram-router-bot — lightweight Telegram control bot for OpenWrt/ImmortalWrt.
-# POSIX sh + curl only (no python/jq needed). Token/chat_id come from UCI:
-#   uci set telegram_router_bot.main.token='...'   (from @BotFather)
-#   uci set telegram_router_bot.main.chat_id='...' (your numeric chat id)
-# Only messages from that chat_id are obeyed; everything else is ignored.
+# telegram-router-bot
+#
+# Controls my OpenWrt router from Telegram. Plain sh + curl, nothing
+# else needed. Token and chat id are read from UCI, see
+# /etc/config/telegram_router_bot. Only my own chat id is accepted.
 
 OFFSET_FILE=/etc/telegram-router-bot.offset
 POLL_TIMEOUT=25
@@ -12,20 +12,21 @@ cfg() { uci -q get "telegram_router_bot.main.$1" 2>/dev/null; }
 TOKEN=$(cfg token)
 CHAT_ID=$(cfg chat_id)
 
-# --- Telegram API (token passed via curl stdin config, never in argv/logs) ---
-tg_api() { # method [curl args...]
+# talk to Telegram. Token goes in through stdin so it stays out of ps.
+tg_api() {
 	method=$1; shift
 	printf 'url = "https://api.telegram.org/bot%s/%s"\n' "$TOKEN" "$method" |
 		curl -s -K - --max-time $((POLL_TIMEOUT + 15)) "$@"
 }
 
-tg_send() { # text
+tg_send() {
 	tg_api sendMessage \
 		--data-urlencode "chat_id=$CHAT_ID" \
 		--data-urlencode "text=$1" >/dev/null 2>&1
 }
 
-# --- Parse getUpdates JSON -> "update_id<TAB>chat_id<TAB>text" lines ---
+# pull update_id, chat id and text out of the getUpdates reply.
+# No jq on the router, so awk does the job. Good enough for commands.
 parse_updates() {
 	awk '
 	BEGIN { RS = "{\"update_id\":" }
@@ -44,7 +45,7 @@ parse_updates() {
 	}'
 }
 
-# --- Command implementations (plain text replies) ---
+# commands
 cmd_status() {
 	up=$(cut -d. -f1 /proc/uptime)
 	load=$(cut -d' ' -f1-3 /proc/loadavg)
@@ -101,11 +102,11 @@ cmd_pppoe() {
 
 cmd_speed() {
 	if command -v speedtest-go >/dev/null 2>&1; then
-		tg_send "⏳ Speedtest চলছে…"
+		tg_send "Running speedtest, give it a few seconds..."
 		out=$(timeout 90 speedtest-go --simple 2>&1 | head -5)
 		printf '🚀 Speedtest\n%s' "${out:-failed}"
 	else
-		printf 'speedtest-go installed নেই। Install: apk add speedtest-go (বা opkg install speedtest-go)'
+		printf 'speedtest-go is not installed. Try: apk add speedtest-go'
 	fi
 }
 
@@ -119,7 +120,7 @@ cmd_adguard() {
 	get() { printf '%s' "$json" | sed -n "s/.*\"$1\": *\([0-9.]*\).*/\1/p" | head -1; }
 	q=$(get num_dns_queries); b=$(get num_blocked_filtering)
 	if [ -z "$q" ]; then
-		printf '🛡 AdGuard stats পাওয়া যাচ্ছে না (login লাগতে পারে)। UCI-তে adguard_user/adguard_pass বসাও।'
+		printf 'Could not get AdGuard stats. It may need a login - set adguard_user and adguard_pass in UCI.'
 	else
 		pct=$(awk -v b="${b:-0}" -v q="$q" 'BEGIN{printf "%.1f", (q>0? b*100/q : 0)}')
 		printf '🛡 AdGuard\nQueries: %s\nBlocked: %s (%s%%)\nAvg time: %ss' \
@@ -127,37 +128,37 @@ cmd_adguard() {
 	fi
 }
 
-cmd_wifi() { # on|off
+cmd_wifi() {
 	if ! uci -q get wireless.@wifi-device[0] >/dev/null 2>&1; then
-		printf '📶 এই build-এ Wi-Fi radio নেই (wired-only build)।'
+		printf 'No Wi-Fi radio in this build, it is wired only.'
 		return
 	fi
 	case "$1" in
 		on)  uci set wireless.@wifi-device[0].disabled=0; uci commit wireless; wifi up >/dev/null 2>&1
-		     printf '📶 Wi-Fi ON করা হয়েছে।' ;;
+		     printf 'Wi-Fi is on.' ;;
 		off) wifi down >/dev/null 2>&1; uci set wireless.@wifi-device[0].disabled=1; uci commit wireless
-		     printf '📶 Wi-Fi OFF করা হয়েছে।' ;;
-		*)   printf 'ব্যবহার: /wifi on অথবা /wifi off' ;;
+		     printf 'Wi-Fi is off.' ;;
+		*)   printf 'Use /wifi on or /wifi off' ;;
 	esac
 }
 
 cmd_help() {
 	cat <<'EOF'
-🤖 Router bot commands:
-/status — uptime, load, RAM, WAN IP, temp
-/clients — DHCP clients + Wi-Fi stations
-/pppoe — PPPoE state, IP, traffic
-/speed — speedtest (speedtest-go)
-/temp — CPU temperature
-/adguard — AdGuard Home stats
-/wifi on|off — Wi-Fi radio toggle
-/reboot confirm — router reboot
-/help — এই list
+Router commands:
+/status - uptime, load, RAM, WAN IP, temp
+/clients - who is connected
+/pppoe - PPPoE state and traffic
+/speed - speedtest
+/temp - CPU temperature
+/adguard - AdGuard Home stats
+/wifi on|off - Wi-Fi on or off
+/reboot confirm - reboot the router
+/help - this list
 EOF
 }
 
-handle() { # text
-	# strip @botname suffix, lower-case command word
+handle() {
+	# commands can come in as /status@MyBot, drop the @ part
 	cmd=$(printf '%s' "$1" | awk '{print tolower($1)}' | sed 's/@.*//')
 	arg=$(printf '%s' "$1" | awk '{print tolower($2)}')
 	case "$cmd" in
@@ -171,16 +172,16 @@ handle() { # text
 		/speed)   tg_send "$(cmd_speed)" ;;
 		/reboot)
 			if [ "$arg" = "confirm" ]; then
-				tg_send "🔄 Reboot হচ্ছে… ১-২ মিনিট পর /status দাও।"
+				tg_send "Rebooting now. Try /status again in a minute or two."
 				sleep 2; reboot
 			else
-				tg_send "⚠️ নিশ্চিত হতে লেখো: /reboot confirm"
+				tg_send "Send /reboot confirm if you really want to reboot."
 			fi ;;
-		/*) tg_send "অজানা command। /help দেখো।" ;;
+		/*) tg_send "Unknown command. Try /help." ;;
 	esac
 }
 
-# --- Self-test: echo sample JSON | telegram-router-bot --parse ---
+# for testing the parser: cat sample.json | telegram-router-bot --parse
 if [ "$1" = "--parse" ]; then parse_updates; exit 0; fi
 
 [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ] || {
@@ -199,13 +200,14 @@ while :; do
 		--data-urlencode 'allowed_updates=["message"]')
 	case "$resp" in
 		*'"ok":true'*) ;;
-		*) sleep 10; continue ;;   # network/API error: back off, never log token
+		*) sleep 10; continue ;;   # network hiccup, wait and retry
 	esac
 	printf '%s' "$resp" | parse_updates |
 	while IFS="$(printf '\t')" read -r uid cid text; do
-		# Persist offset BEFORE acting, so a reboot can't replay /reboot.
+		# save the offset first, otherwise /reboot would run again
+		# after the router comes back
 		echo $((uid + 1)) > "$OFFSET_FILE"
-		[ "$cid" = "$CHAT_ID" ] || continue   # strangers: silent ignore
+		[ "$cid" = "$CHAT_ID" ] || continue   # not me, ignore it
 		[ -n "$text" ] && handle "$text"
 	done
 	offset=$(cat "$OFFSET_FILE" 2>/dev/null || echo "$offset")
