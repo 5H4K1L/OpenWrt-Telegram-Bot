@@ -1,11 +1,10 @@
 config bot 'main'
 	option enabled '0'
-	# Bot token from @BotFather — set it yourself, never commit/share it:
-	#   uci set telegram_router_bot.main.token='<token-from-botfather>'
+	# token from @BotFather. Fill it in on the router, keep it out of git.
 	option token ''
-	# Your numeric Telegram chat id (ask @userinfobot). Only this chat
-	# can control the router; all other senders are silently ignored.
+	# your numeric chat id, ask @userinfobot if you do not know it.
+	# Only this chat can send commands.
 	option chat_id ''
-	# Optional, only if AdGuard Home stats need login:
+	# only needed if AdGuard stats ask for a login
 	option adguard_user ''
 	option adguard_pass ''
