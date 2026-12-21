@@ -22,14 +22,28 @@ tg_api() {
 tg_send() {
 	tg_api sendMessage \
 		--data-urlencode "chat_id=$CHAT_ID" \
+		--data-urlencode "parse_mode=HTML" \
 		--data-urlencode "text=$1" >/dev/null 2>&1
+}
+
+# escape text that goes into an HTML message
+esc() { printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+
+# bytes -> 1.2 GB / 34 MB / 5 KB
+human() {
+	awk -v b="${1:-0}" 'BEGIN{
+		if (b >= 1073741824) printf "%.2f GB", b/1073741824
+		else if (b >= 1048576) printf "%.1f MB", b/1048576
+		else if (b >= 1024) printf "%.0f KB", b/1024
+		else printf "%d B", b }'
 }
 
 # pull update_id, chat id and text out of the getUpdates reply.
 # No jq on the router, so awk does the job. Good enough for commands.
+# [{] not \{ in RS: BusyBox awk reads a bare { as a repetition.
 parse_updates() {
 	awk '
-	BEGIN { RS = "{\"update_id\":" }
+	BEGIN { RS = "[{]\"update_id\":" }
 	NR == 1 { next }
 	{
 		uid = $0; sub(/[^0-9].*/, "", uid)
@@ -51,109 +65,120 @@ cmd_status() {
 	load=$(cut -d' ' -f1-3 /proc/loadavg)
 	mem=$(awk '/MemTotal/{t=$2} /MemAvailable/{a=$2} END{printf "%d/%d MB free", a/1024, t/1024}' /proc/meminfo)
 	root=$(df -h / | awk 'NR==2{print $4" free of "$2}')
-	wan=$(ip -4 addr show dev pppoe-wan 2>/dev/null | awk '/inet /{print $2}')
+	wan=$(ip -4 addr show dev pppoe-wan 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2}')
 	[ -n "$wan" ] || wan=$(ubus call network.interface.wan status 2>/dev/null |
 		sed -n 's/.*"address": *"\([0-9.]*\)".*/\1/p' | head -1)
-	printf '🟢 %s (%s)\nUptime: %dd %dh %dm\nLoad: %s\nRAM: %s\nRoot: %s\nWAN IP: %s\nTemp: %s' \
-		"$(uci -q get system.@system[0].hostname || echo router)" \
-		"$(sed -n 's/DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\"")" \
+	host=$(uci -q get system.@system[0].hostname || echo router)
+	rel=$(sed -n 's/DISTRIB_DESCRIPTION=//p' /etc/openwrt_release 2>/dev/null | tr -d "'\"")
+	printf '<b>🟢 %s</b>\n<i>%s</i>\n\n⏱ <b>Uptime</b>  %dd %dh %dm\n📊 <b>Load</b>  %s\n🧠 <b>RAM</b>  %s\n💾 <b>Root</b>  %s\n🌐 <b>WAN IP</b>  <code>%s</code>\n🌡 <b>Temp</b>  %s' \
+		"$(esc "$host")" "$(esc "$rel")" \
 		$((up/86400)) $(((up%86400)/3600)) $(((up%3600)/60)) \
-		"$load" "$mem" "$root" "${wan:-down}" "$(cmd_temp)"
+		"$load" "$mem" "$root" "$(esc "${wan:-down}")" "$(cmd_temp)"
 }
 
+# hottest sensor only, one clean line
 cmd_temp() {
-	out=""
-	for z in /sys/class/thermal/thermal_zone*; do
-		[ -r "$z/temp" ] || continue
-		t=$(cat "$z/temp"); type=$(cat "$z/type" 2>/dev/null)
-		out="$out$type: $((t/1000)).$(((t%1000)/100))°C  "
+	max=-1
+	for z in /sys/class/thermal/thermal_zone*/temp; do
+		[ -r "$z" ] || continue
+		t=$(cat "$z" 2>/dev/null)
+		case "$t" in ''|*[!0-9-]*) continue ;; esac
+		[ "$t" -gt "$max" ] && max=$t
 	done
-	[ -n "$out" ] && printf '%s' "$out" || printf 'no sensor'
+	if [ "$max" -lt 0 ]; then printf 'no sensor'
+	else printf '%d.%d°C' $((max/1000)) $(((max%1000)/100)); fi
 }
 
 cmd_clients() {
 	leases=/tmp/dhcp.leases
 	if [ -s "$leases" ]; then
 		n=$(wc -l < "$leases")
-		list=$(awk '{printf "• %s  %s  %s\n", $3, ($4=="*"?"(no name)":$4), $2}' "$leases")
+		list=$(awk '{name=($4=="*"?"(no name)":$4);
+			gsub(/&/,"\\&amp;",name); gsub(/</,"\\&lt;",name); gsub(/>/,"\\&gt;",name);
+			printf "\n• <b>%s</b>\n   <code>%s</code> · <code>%s</code>", name, $3, $2}' "$leases")
 	else
-		n=0; list="(no DHCP leases)"
+		n=0; list="\n<i>(no DHCP leases)</i>"
 	fi
 	wifi=""
 	for dev in $(iw dev 2>/dev/null | awk '$1=="Interface"{print $2}'); do
 		c=$(iw dev "$dev" station dump 2>/dev/null | grep -c '^Station')
-		wifi="$wifi
-Wi-Fi $dev: $c station(s)"
+		wifi="$wifi\n📶 <b>Wi-Fi $(esc "$dev")</b>  $c station(s)"
 	done
-	printf '👥 Clients: %s\n%s%s' "$n" "$list" "$wifi"
+	printf '<b>👥 Clients: %s</b>%b%b' "$n" "$list" "$wifi"
 }
 
 cmd_pppoe() {
 	st=$(ubus call network.interface.wan status 2>/dev/null)
 	up=$(printf '%s' "$st" | sed -n 's/.*"up": *\([a-z]*\).*/\1/p' | head -1)
-	ip=$(ip -4 addr show dev pppoe-wan 2>/dev/null | awk '/inet /{print $2}')
+	case "$up" in
+		true) state='🟢 <b>Connected</b>' ;;
+		false) state='🔴 <b>Disconnected</b>' ;;
+		*) state='🟡 <b>Unknown</b>' ;;
+	esac
+	ip=$(ip -4 addr show dev pppoe-wan 2>/dev/null | awk '/inet /{sub(/\/.*/,"",$2); print $2}')
 	gw=$(ip route show dev pppoe-wan 2>/dev/null | awk '/default/{print $3}' | head -1)
 	rx=$(cat /sys/class/net/pppoe-wan/statistics/rx_bytes 2>/dev/null)
 	tx=$(cat /sys/class/net/pppoe-wan/statistics/tx_bytes 2>/dev/null)
-	printf '🌐 PPPoE: %s\nIP: %s\nGateway: %s\nRX: %s MB  TX: %s MB' \
-		"${up:-unknown}" "${ip:-none}" "${gw:-none}" \
-		$(( ${rx:-0} / 1048576 )) $(( ${tx:-0} / 1048576 ))
+	printf '<b>🌐 PPPoE</b>  %s\n\n📍 <b>IP</b>  <code>%s</code>\n🚪 <b>Gateway</b>  <code>%s</code>\n⬇️ <b>Download</b>  %s\n⬆️ <b>Upload</b>  %s' \
+		"$state" "$(esc "${ip:-none}")" "$(esc "${gw:-none}")" \
+		"$(human "${rx:-0}")" "$(human "${tx:-0}")"
 }
 
 cmd_speed() {
 	if command -v speedtest-go >/dev/null 2>&1; then
-		tg_send "Running speedtest, give it a few seconds..."
+		tg_send "🚀 <i>Running speedtest, give it a few seconds…</i>"
 		out=$(timeout 90 speedtest-go --simple 2>&1 | head -5)
-		printf '🚀 Speedtest\n%s' "${out:-failed}"
+		printf '<b>🚀 Speedtest</b>\n\n%s' "$(esc "${out:-failed}")"
 	else
-		printf 'speedtest-go is not installed. Try: apk add speedtest-go'
+		printf '⚠️ speedtest-go is not installed.\nTry: <code>apk add speedtest-go</code>'
 	fi
 }
 
 cmd_adguard() {
 	user=$(cfg adguard_user); pass=$(cfg adguard_pass)
 	if [ -n "$user" ]; then
-		json=$(curl -s --max-time 5 -u "$user:$pass" http://127.0.0.1:3000/control/stats 2>/dev/null)
+		json=$(curl -s --max-time 5 -u "$user:$pass" http://127.0.0.1:1234/control/stats 2>/dev/null)
 	else
-		json=$(curl -s --max-time 5 http://127.0.0.1:3000/control/stats 2>/dev/null)
+		json=$(curl -s --max-time 5 http://127.0.0.1:1234/control/stats 2>/dev/null)
 	fi
 	get() { printf '%s' "$json" | sed -n "s/.*\"$1\": *\([0-9.]*\).*/\1/p" | head -1; }
 	q=$(get num_dns_queries); b=$(get num_blocked_filtering)
 	if [ -z "$q" ]; then
-		printf 'Could not get AdGuard stats. It may need a login - set adguard_user and adguard_pass in UCI.'
+		printf '⚠️ <b>AdGuard</b>\n\nCould not get stats. It may need a login — set <code>adguard_user</code> and <code>adguard_pass</code> in UCI.'
 	else
 		pct=$(awk -v b="${b:-0}" -v q="$q" 'BEGIN{printf "%.1f", (q>0? b*100/q : 0)}')
-		printf '🛡 AdGuard\nQueries: %s\nBlocked: %s (%s%%)\nAvg time: %ss' \
+		printf '<b>🛡 AdGuard Home</b>\n\n🔎 <b>Queries</b>  %s\n🚫 <b>Blocked</b>  %s (%s%%)\n⚡ <b>Avg time</b>  %ss' \
 			"$q" "${b:-0}" "$pct" "$(get avg_processing_time)"
 	fi
 }
 
 cmd_wifi() {
 	if ! uci -q get wireless.@wifi-device[0] >/dev/null 2>&1; then
-		printf 'No Wi-Fi radio in this build, it is wired only.'
+		printf '📶 No Wi-Fi radio in this build — wired only.'
 		return
 	fi
 	case "$1" in
 		on)  uci set wireless.@wifi-device[0].disabled=0; uci commit wireless; wifi up >/dev/null 2>&1
-		     printf 'Wi-Fi is on.' ;;
+		     printf '📶 <b>Wi-Fi is on.</b>' ;;
 		off) wifi down >/dev/null 2>&1; uci set wireless.@wifi-device[0].disabled=1; uci commit wireless
-		     printf 'Wi-Fi is off.' ;;
-		*)   printf 'Use /wifi on or /wifi off' ;;
+		     printf '📴 <b>Wi-Fi is off.</b>' ;;
+		*)   printf 'Use <code>/wifi on</code> or <code>/wifi off</code>' ;;
 	esac
 }
 
 cmd_help() {
 	cat <<'EOF'
-Router commands:
-/status - uptime, load, RAM, WAN IP, temp
-/clients - who is connected
-/pppoe - PPPoE state and traffic
-/speed - speedtest
-/temp - CPU temperature
-/adguard - AdGuard Home stats
-/wifi on|off - Wi-Fi on or off
-/reboot confirm - reboot the router
-/help - this list
+<b>🤖 Router commands</b>
+
+/status — uptime, load, RAM, WAN IP, temp
+/clients — who is connected
+/pppoe — PPPoE state and traffic
+/speed — speedtest
+/temp — hottest temperature
+/adguard — AdGuard Home stats
+/wifi on|off — Wi-Fi on or off
+/reboot confirm — reboot the router
+/help — this list
 EOF
 }
 
@@ -166,18 +191,18 @@ handle() {
 		/status)  tg_send "$(cmd_status)" ;;
 		/clients) tg_send "$(cmd_clients)" ;;
 		/pppoe)   tg_send "$(cmd_pppoe)" ;;
-		/temp)    tg_send "🌡 $(cmd_temp)" ;;
+		/temp)    tg_send "<b>🌡 Temperature</b>  $(cmd_temp)" ;;
 		/adguard) tg_send "$(cmd_adguard)" ;;
 		/wifi)    tg_send "$(cmd_wifi "$arg")" ;;
 		/speed)   tg_send "$(cmd_speed)" ;;
 		/reboot)
 			if [ "$arg" = "confirm" ]; then
-				tg_send "Rebooting now. Try /status again in a minute or two."
+				tg_send "🔄 <b>Rebooting now.</b> Try /status again in a minute or two."
 				sleep 2; reboot
 			else
-				tg_send "Send /reboot confirm if you really want to reboot."
+				tg_send "⚠️ Send <code>/reboot confirm</code> if you really want to reboot."
 			fi ;;
-		/*) tg_send "Unknown command. Try /help." ;;
+		/*) tg_send "❓ Unknown command. Try /help." ;;
 	esac
 }
 
