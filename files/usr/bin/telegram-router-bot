@@ -201,17 +201,25 @@ cmd_help() {
 EOF
 }
 
-handle() {
-	# menu buttons send their label as plain text, map to commands
+# menu buttons send their label as plain text, map to commands.
+# Match on the word only: the emoji in front can arrive as raw UTF-8,
+# with a variation selector (🌡️/🛡️), or JSON-escaped (\ud83d\udcca),
+# and an exact label match silently fails on two of those three.
+map_button() {
 	case "$1" in
-		"📊 Status")  set -- "/status" ;;
-		"👥 Clients") set -- "/clients" ;;
-		"🌐 PPPoE")   set -- "/pppoe" ;;
-		"🌡 Temp")    set -- "/temp" ;;
-		"🛡 AdGuard") set -- "/adguard" ;;
-		"🚀 Speed")   set -- "/speed" ;;
-		"❓ Help")    set -- "/help" ;;
+		*" Status"|Status)   echo "/status" ;;
+		*" Clients"|Clients) echo "/clients" ;;
+		*" PPPoE"|PPPoE)     echo "/pppoe" ;;
+		*" Temp"|Temp)       echo "/temp" ;;
+		*" AdGuard"|AdGuard) echo "/adguard" ;;
+		*" Speed"|Speed)     echo "/speed" ;;
+		*" Help"|Help)       echo "/help" ;;
+		*) echo "$1" ;;
 	esac
+}
+
+handle() {
+	set -- "$(map_button "$1")"
 	# commands can come in as /status@MyBot, drop the @ part
 	cmd=$(printf '%s' "$1" | awk '{print tolower($1)}' | sed 's/@.*//')
 	arg=$(printf '%s' "$1" | awk '{print tolower($2)}')
@@ -231,18 +239,26 @@ handle() {
 			else
 				tg_send "⚠️ Send <code>/reboot confirm</code> if you really want to reboot."
 			fi ;;
-		/*) tg_send "❓ Unknown command. Try /help." ;;
+		*) tg_send "❓ Unknown command. Try /help." ;;
 	esac
 }
 
 # for testing the parser: cat sample.json | telegram-router-bot --parse
 if [ "$1" = "--parse" ]; then parse_updates; exit 0; fi
+# for testing button labels: telegram-router-bot --map '📊 Status'
+if [ "$1" = "--map" ]; then map_button "$2"; exit 0; fi
 
 [ -n "$TOKEN" ] && [ -n "$CHAT_ID" ] || {
 	logger -t telegram-router-bot "token/chat_id not set in UCI, exiting"
 	echo "Set telegram_router_bot.main.token and .chat_id first." >&2
 	exit 1
 }
+
+# telegram-router-bot --menu: send the keyboard once, then exit
+if [ "$1" = "--menu" ]; then
+	tg_send "🤖 <b>Menu ready</b> — tap a button below."
+	exit 0
+fi
 
 offset=$(cat "$OFFSET_FILE" 2>/dev/null || echo 0)
 logger -t telegram-router-bot "started (poll ${POLL_TIMEOUT}s)"
