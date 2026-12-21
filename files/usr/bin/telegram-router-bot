@@ -19,10 +19,15 @@ tg_api() {
 		curl -s -K - --max-time $((POLL_TIMEOUT + 15)) "$@"
 }
 
+# reply keyboard menu, sent with every reply so it stays on screen.
+# Button labels double as commands, handle() maps them below.
+KEYBOARD='{"keyboard":[["📊 Status","👥 Clients"],["🌐 PPPoE","🌡 Temp"],["🛡 AdGuard","🚀 Speed"],["❓ Help"]],"resize_keyboard":true,"is_persistent":true}'
+
 tg_send() {
 	tg_api sendMessage \
 		--data-urlencode "chat_id=$CHAT_ID" \
 		--data-urlencode "parse_mode=HTML" \
+		--data-urlencode "reply_markup=$KEYBOARD" \
 		--data-urlencode "text=$1" >/dev/null 2>&1
 }
 
@@ -182,6 +187,7 @@ cmd_wifi() {
 cmd_help() {
 	cat <<'EOF'
 <b>🤖 Router commands</b>
+<i>Or just tap a menu button below.</i>
 
 /status — uptime, load, RAM, WAN IP, temp
 /clients — who is connected
@@ -196,6 +202,16 @@ EOF
 }
 
 handle() {
+	# menu buttons send their label as plain text, map to commands
+	case "$1" in
+		"📊 Status")  set -- "/status" ;;
+		"👥 Clients") set -- "/clients" ;;
+		"🌐 PPPoE")   set -- "/pppoe" ;;
+		"🌡 Temp")    set -- "/temp" ;;
+		"🛡 AdGuard") set -- "/adguard" ;;
+		"🚀 Speed")   set -- "/speed" ;;
+		"❓ Help")    set -- "/help" ;;
+	esac
 	# commands can come in as /status@MyBot, drop the @ part
 	cmd=$(printf '%s' "$1" | awk '{print tolower($1)}' | sed 's/@.*//')
 	arg=$(printf '%s' "$1" | awk '{print tolower($2)}')

@@ -20,6 +20,9 @@ fine behind CGNAT - no port forwarding needed.
 - `/reboot confirm` - reboot the router
 - `/help` - list commands
 
+Every reply also carries a reply-keyboard menu (Status, Clients,
+PPPoE, Temp, AdGuard, Speed, Help), so most things are one tap.
+
 ## Notes
 
 - Only my own chat id can control it. Messages from anyone else
