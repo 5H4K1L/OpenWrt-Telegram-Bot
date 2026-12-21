@@ -46,8 +46,11 @@ Then:
 3. Set both on the router (the installer prints the exact commands).
 4. Enable and start the service, then send `/help` to your bot.
 
-If `/adguard` returns nothing, AdGuard probably wants a login.
-Set `adguard_user` and `adguard_pass` in the UCI config.
+For `/adguard` full stats, AdGuard wants a login. Set
+`adguard_user` and `adguard_pass` in the UCI config — a separate
+AdGuard user just for the bot works fine, no need to use your
+admin password. Without a login the bot falls back to counting
+the local query log.
 
 The installer adds the files to `/etc/sysupgrade.conf`, so they
 survive a sysupgrade. You can also copy `files/` into a firmware

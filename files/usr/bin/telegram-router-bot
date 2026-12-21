@@ -144,6 +144,19 @@ cmd_adguard() {
 	get() { printf '%s' "$json" | sed -n "s/.*\"$1\": *\([0-9.]*\).*/\1/p" | head -1; }
 	q=$(get num_dns_queries); b=$(get num_blocked_filtering)
 	if [ -z "$q" ]; then
+		# no API access (login needed): fall back to the local
+		# query log, which the bot can read as root. Counts are
+		# for the queries still in that file, not all time.
+		for log in /var/lib/adguardhome/data/querylog.json \
+			/etc/adguardhome/data/querylog.json; do
+			[ -s "$log" ] || continue
+			q=$(wc -l < "$log")
+			b=$(grep -c '"IsFiltered":true' "$log")
+			pct=$(awk -v b="$b" -v q="$q" 'BEGIN{printf "%.1f", (q>0? b*100/q : 0)}')
+			printf '<b>🛡 AdGuard Home</b>\n\n🔎 <b>Queries in log</b>  %s\n🚫 <b>Blocked</b>  %s (%s%%)\n\n<i>From the local query log. For full stats set <code>adguard_user</code> and <code>adguard_pass</code> in UCI.</i>' \
+				"$q" "$b" "$pct"
+			return
+		done
 		printf '⚠️ <b>AdGuard</b>\n\nCould not get stats. It may need a login — set <code>adguard_user</code> and <code>adguard_pass</code> in UCI.'
 	else
 		pct=$(awk -v b="${b:-0}" -v q="$q" 'BEGIN{printf "%.1f", (q>0? b*100/q : 0)}')
